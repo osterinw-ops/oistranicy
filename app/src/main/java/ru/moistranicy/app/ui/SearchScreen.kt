@@ -108,6 +108,9 @@ private enum class SearchMode(val title: String) {
 }
 
 /** Состояние поиска живёт, пока открыто приложение. */
+/** Поиск книги в Яндекс Книгах (книги, которых нет на FantLab). */
+private fun yandexBooks(q: String) = "https://books.yandex.ru/search/all?text=" + android.net.Uri.encode(q.trim())
+
 private object SearchHolder {
     var query by mutableStateOf("")
     var mode by mutableStateOf(SearchMode.ALL)
@@ -286,11 +289,11 @@ private fun AllResults(retry: () -> Unit, onBook: (String) -> Unit, onAuthor: (S
                 "Найдите книгу или автора и добавьте книги на полку.\n\nПоиск идёт по базе FantLab — " +
                     "в ней есть циклы и рейтинги. Нет нужной книги — попробуйте «Google Книги».",
             ) else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp + barSpace())) {
-                item { SearchSectionTitle("Новинки для вас") }
+                item { SearchSectionTitle("Новинки") }
                 items(news, key = { "n:" + it.id }) { b -> BookRow(b) { onBook(b.id) }; RowDivider() }
                 item {
                     Text(
-                        "Книги этого года у ваших любимых авторов и в ваших циклах. Найдите любую другую книгу через поиск выше.",
+                        "Свежие новинки издательств с FantLab. При каждом запуске приложения — другие.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(16.dp),
@@ -299,7 +302,13 @@ private fun AllResults(retry: () -> Unit, onBook: (String) -> Unit, onAuthor: (S
             }
         }
         werr != null && authors.items.isEmpty() -> CenterMessage(errorText(werr), "Повторить", retry)
-        !works.loading && !authors.loading && books.isEmpty() && authors.items.isEmpty() -> CenterMessage("Ничего не найдено")
+        // на FantLab нет — ищем в Яндекс Книгах
+        !works.loading && !authors.loading && books.isEmpty() && authors.items.isEmpty() -> {
+            val uri = androidx.compose.ui.platform.LocalUriHandler.current
+            CenterMessage("На FantLab ничего не найдено", action = "Искать в Яндекс Книгах") {
+                runCatching { uri.openUri(yandexBooks(works.loadedQuery ?: SearchHolder.query)) }
+            }
+        }
         else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp + barSpace())) {
             if (authors.items.isNotEmpty()) {
                 item { SearchSectionTitle("Авторы") }
@@ -325,12 +334,21 @@ private fun AllResults(retry: () -> Unit, onBook: (String) -> Unit, onAuthor: (S
             when {
                 works.loading -> item { LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) }
                 books.isEmpty() -> item {
-                    Text(
-                        if (werr != null) errorText(werr) else "Книг не найдено",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                    )
+                    val uri = androidx.compose.ui.platform.LocalUriHandler.current
+                    Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                        Text(
+                            if (werr != null) errorText(werr) else "Книг на FantLab не найдено",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            "Искать в Яндекс Книгах →",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.clickable { runCatching { uri.openUri(yandexBooks(works.loadedQuery ?: SearchHolder.query)) } }
+                                .padding(vertical = 6.dp),
+                        )
+                    }
                 }
                 else -> {
                     items(books, key = { "b:" + it.id }) { b -> BookRow(b) { onBook(b.id) }; RowDivider() }

@@ -73,7 +73,7 @@ import ru.moistranicy.app.data.reader.OpdsFeed
  * разделы, поиск, книги со скачиванием FB2/EPUB прямо в читалку.
  */
 @Composable
-fun OpdsScreen(onBack: () -> Unit, onOpenBook: (String) -> Unit, initialQuery: String? = null) {
+fun OpdsScreen(onBack: () -> Unit, onOpenBook: (String) -> Unit, initialQuery: String? = null, initialAuthor: String? = null) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var catalogs by remember { mutableStateOf(Opds.catalogs()) }
@@ -85,6 +85,24 @@ fun OpdsScreen(onBack: () -> Unit, onOpenBook: (String) -> Unit, initialQuery: S
     var error by remember { mutableStateOf<String?>(null) }
     var query by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf<String?>(null) }
+    /** Идёт поиск по папкам каталога: что ищем и журнал шагов (показываем поверх ленты). */
+    var hunting by remember { mutableStateOf<String?>(null) }
+    val huntLog = remember { mutableStateListOf<String>() }
+
+    /** Поиск через «По авторам» → буквы → автор → книга; ленты по пути видны на заднем плане. */
+    suspend fun hunt(cat: OpdsCatalog, author: String, title: String?) {
+        hunting = listOfNotNull(title?.let { "«$it»" }, author).joinToString(" — ")
+        huntLog.clear()
+        try {
+            val f = Opds.findByAuthor(cat, author, title) { msg, feed ->
+                huntLog.add(msg)
+                if (feed != null) { stack.add(feed) }
+            }
+            stack.add(f)
+        } finally {
+            hunting = null
+        }
+    }
 
     fun open(url: String, cat: OpdsCatalog, append: Boolean = false) {
         loading = true; error = null
@@ -105,17 +123,20 @@ fun OpdsScreen(onBack: () -> Unit, onOpenBook: (String) -> Unit, initialQuery: S
         }
     }
 
-    // «Найти в OPDS» из карточки книги: сразу ищем в избранном каталоге
-    LaunchedEffect(initialQuery) {
+    // «Найти в OPDS» из карточки книги: в избранном каталоге идём «По авторам» до автора и книги;
+    // не вышло (нет раздела авторов) — пробуем поиск каталога по названию
+    LaunchedEffect(initialQuery, initialAuthor) {
         val q = initialQuery?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
         val cat = Opds.favorite() ?: return@LaunchedEffect
         catalog = cat; query = q; loading = true; error = null
         try {
-            val root = Opds.load(cat.url, cat)
-            stack.add(root)
-            val tpl = root.searchTemplate
-            if (tpl == null) error = "В этом каталоге нет поиска"
-            else stack.add(Opds.loadPage(Opds.searchUrl(tpl, q), cat))
+            val a = initialAuthor?.takeIf { it.isNotBlank() }
+            val ok = a != null && runCatching { hunt(cat, a, q) }.onFailure { if (it is CancellationException) throw it; error = Opds.humanError(it) }.isSuccess
+            if (!ok) {
+                val root = stack.firstOrNull() ?: Opds.load(cat.url, cat).also { stack.add(it) }
+                val tpl = root.searchTemplate
+                if (tpl != null) { stack.add(Opds.loadPage(Opds.searchUrl(tpl, q), cat)); error = null }
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -220,7 +241,23 @@ fun OpdsScreen(onBack: () -> Unit, onOpenBook: (String) -> Unit, initialQuery: S
                             query, { query = it }, Modifier.weight(1f), singleLine = true,
                             placeholder = { Text("Поиск в каталоге") },
                         )
-                        IconButton(enabled = query.isNotBlank(), onClick = { open(Opds.searchUrl(tpl, query.trim()), catalog!!) }) {
+                        IconButton(enabled = query.isNotBlank() && hunting == null, onClick = {
+                            val cat = catalog!!; val q = query.trim()
+                            loading = true; error = null
+                            scope.launch {
+                                try {
+                                    // сначала поиск каталога; ошибка или пусто — идём по авторам (запрос = фамилия автора)
+                                    val f = runCatching { Opds.loadPage(Opds.searchUrl(tpl, q), cat) }.getOrNull()
+                                    if (f != null && f.entries.isNotEmpty()) stack.add(f) else hunt(cat, q, null)
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    error = Opds.humanError(e)
+                                } finally {
+                                    loading = false
+                                }
+                            }
+                        }) {
                             Icon(Icons.Filled.Search, "Найти")
                         }
                     }
@@ -249,6 +286,31 @@ fun OpdsScreen(onBack: () -> Unit, onOpenBook: (String) -> Unit, initialQuery: S
         }
     }
 
+    // ход поиска по папкам: индикатор и журнал шагов поверх ленты, которая меняется на заднем плане
+    hunting?.let { what ->
+        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.25f)), contentAlignment = Alignment.BottomCenter) {
+            Column(
+                Modifier.fillMaxWidth().padding(16.dp).padding(bottom = barSpace())
+                    .clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surface).padding(16.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.5.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Text("Ищу $what", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 2)
+                }
+                Spacer(Modifier.height(8.dp))
+                huntLog.takeLast(5).forEachIndexed { i, line ->
+                    val last = i == huntLog.takeLast(5).lastIndex
+                    Text(
+                        (if (last) "→ " else "✓ ") + line,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (last) Violet else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
     if (adding) AddCatalogDialog(
         onDismiss = { adding = false },
         onAdd = { c ->

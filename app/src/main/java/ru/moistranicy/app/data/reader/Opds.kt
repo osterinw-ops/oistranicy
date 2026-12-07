@@ -95,7 +95,8 @@ object Opds {
         is java.net.MalformedURLException -> "Неверный адрес каталога"
         is org.xmlpull.v1.XmlPullParserException -> "По этому адресу нет OPDS-каталога"
         is IOException -> e.message?.takeIf { m -> m.any { it in 'а'..'я' || it in 'А'..'Я' } } ?: "Ошибка сети"
-        else -> "Что-то пошло не так"
+        is IllegalArgumentException -> "Каталог дал неверную ссылку"
+        else -> "Что-то пошло не так (${e.javaClass.simpleName})"
     }
 
     /** Страница списка — по 100 записей: догружаем следующие части ленты, пока не наберём. */
@@ -109,6 +110,88 @@ object Opds {
         return feed
     }
 
+    private fun norm(t: String) = t.lowercase().replace('ё', 'е')
+        .replace(Regex("[^\\p{L}\\p{N} ]"), " ").replace(Regex("\\s+"), " ").trim()
+
+    /** Все записи ленты вместе со следующими страницами (до limit страниц). */
+    private suspend fun loadAll(url: String, cat: OpdsCatalog, limit: Int = 6): OpdsFeed {
+        var f = load(url, cat); var n = 1
+        while (f.next != null && n++ < limit) {
+            val more = runCatching { load(f.next!!, cat) }.getOrNull() ?: break
+            f = f.copy(entries = f.entries + more.entries, next = more.next)
+        }
+        return f
+    }
+
+    /**
+     * Поиск «как человек»: каталог → «По авторам» → первая буква фамилии → следующие буквы →
+     * папка автора → нужная книга. Каждый шаг сообщается в step (что открыли и какую ленту видим).
+     */
+    suspend fun findByAuthor(
+        cat: OpdsCatalog,
+        author: String,
+        title: String?,
+        step: (String, OpdsFeed?) -> Unit,
+    ): OpdsFeed {
+        val words = norm(author).split(' ').filter { it.length > 1 }
+        if (words.isEmpty()) throw IOException("Не указан автор")
+        val surname = words.last()
+        step("Открываю каталог «${cat.title}»", null)
+        val root = load(cat.url, cat)
+        step("Каталог открыт", root)
+        val section = root.entries.firstOrNull { it.navigation != null && norm(it.title).contains("автор") }
+            ?: throw IOException("В каталоге нет раздела «По авторам»")
+        step("Раздел «${section.title}»", null)
+        var feed = loadAll(section.navigation!!.href, cat)
+        step("Ищу фамилию «${surname.replaceFirstChar { it.uppercase() }}»", feed)
+
+        fun isAuthor(e: OpdsEntry): Boolean {
+            val t = norm(e.title).split(' ')
+            return surname in t && (words.size == 1 || words.any { it != surname && t.any { w -> w.startsWith(it.take(3)) } })
+        }
+        var authorFeed: OpdsFeed? = null
+        for (depth in 0 until 15) {
+            val navs = feed.entries.filter { it.navigation != null }
+            val hit = navs.firstOrNull { isAuthor(it) }
+            if (hit != null) {
+                step("Нашёл автора «${hit.title}»", null)
+                authorFeed = loadAll(hit.navigation!!.href, cat, 3)
+                step("Папка автора «${hit.title}»", authorFeed)
+                break
+            }
+            // буквы: «А» → «Аз» → «Ази»… — берём самый длинный префикс фамилии
+            val pref = navs.mapNotNull { e ->
+                val t = norm(e.title).replace(Regex("\\s*\\d+$"), "").replace(" ", "")
+                if (t.isNotEmpty() && surname.startsWith(t)) e to t.length else null
+            }.maxByOrNull { it.second }?.first
+                ?: navs.firstOrNull { norm(it.title).startsWith(surname) }
+                ?: throw IOException("Автор «$author» в каталоге не найден")
+            step("Открываю «${pref.title}»", null)
+            feed = loadAll(pref.navigation!!.href, cat)
+            step("Внутри «${pref.title}»", feed)
+            if (navs.size == 1 && norm(pref.title).startsWith(surname)) { authorFeed = feed; break }
+        }
+        val af = authorFeed ?: throw IOException("Автор «$author» в каталоге не найден")
+        if (title.isNullOrBlank()) return af
+
+        // в папке автора: книги прямо здесь или в подпапках («Книги по алфавиту», «Все книги»…)
+        val want = norm(title)
+        fun match(e: OpdsEntry) = e.downloads.isNotEmpty() && norm(e.title).let { it.contains(want) || want.contains(it) && it.length > 3 }
+        af.entries.filter(::match).takeIf { it.isNotEmpty() }?.let { return af.copy(title = "«$title»", entries = it, next = null) }
+        val subs = af.entries.filter { it.navigation != null }
+            .sortedByDescending { e -> norm(e.title).let { t -> listOf("алфавит", "все", "книги", "без серии").count { t.contains(it) } } }
+            .take(6)
+        for (sub in subs) {
+            step("Смотрю «${sub.title}»", null)
+            val f = runCatching { loadAll(sub.navigation!!.href, cat, 8) }.getOrNull() ?: continue
+            step("Ищу «$title» в «${sub.title}»", f)
+            val found = f.entries.filter(::match)
+            if (found.isNotEmpty()) return f.copy(title = "«$title»", entries = found, next = null)
+        }
+        step("Книга «$title» не найдена — показываю папку автора", af)
+        return af
+    }
+
     fun formatOf(l: OpdsLink): String? {
         val t = l.type.lowercase(); val h = l.href.lowercase().substringBefore('?')
         return when {
@@ -119,8 +202,18 @@ object Opds {
         }
     }
 
+    /** Пробелы и кириллица в адресах каталогов: кодируем всё, что нельзя слать как есть (% не трогаем). */
+    fun safeUrl(u: String): String {
+        val sb = StringBuilder()
+        for (ch in u) {
+            if (ch.code in 0x21..0x7E && ch !in "\"<>\\^`{|}") sb.append(ch)
+            else ch.toString().toByteArray(Charsets.UTF_8).forEach { b -> sb.append('%').append("%02X".format(b.toInt() and 0xFF)) }
+        }
+        return sb.toString()
+    }
+
     private fun open(url: String, cat: OpdsCatalog): HttpURLConnection {
-        var current = url
+        var current = safeUrl(url)
         repeat(5) {
             val c = URL(current).openConnection() as HttpURLConnection
             c.connectTimeout = 15000; c.readTimeout = 30000
@@ -133,7 +226,7 @@ object Opds {
             val code = c.responseCode
             if (code in 300..399) {
                 val loc = c.getHeaderField("Location") ?: throw IOException("Каталог перенаправил без адреса")
-                current = URL(URL(current), loc).toString()
+                current = safeUrl(URL(URL(current), loc).toString())
                 c.disconnect()
                 return@repeat
             }

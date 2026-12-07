@@ -95,7 +95,7 @@ fun BookScreen(
     onBook: (String) -> Unit,
     onAuthor: (String) -> Unit,
     onRead: (String) -> Unit = {},
-    onOpdsSearch: (String) -> Unit = {},
+    onOpdsSearch: (String, String) -> Unit = { _, _ -> },
 ) {
     val shelf by ShelfRepository.entries.collectAsState()
     val library by ru.moistranicy.app.data.reader.Library.books.collectAsState()
@@ -360,7 +360,7 @@ fun BookScreen(
                             "Найти в OPDS →",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.clickable { onOpdsSearch(book.title) }.padding(vertical = 2.dp),
+                            modifier = Modifier.clickable { onOpdsSearch(book.title, book.authors.firstOrNull()?.name.orEmpty()) }.padding(vertical = 2.dp),
                         )
                     }
                 }

@@ -342,11 +342,12 @@ fun AppRoot(
             composable("opds") {
                 OpdsScreen(onBack = { nav.popBackStack() }, onOpenBook = { id -> nav.navigate("reader/$id") })
             }
-            composable("opds/search/{q}") { e ->
+            composable("opds/search/{q}?a={a}") { e ->
                 OpdsScreen(
                     onBack = { nav.popBackStack() },
                     onOpenBook = { id -> nav.navigate("reader/$id") },
                     initialQuery = e.arguments?.getString("q"),
+                    initialAuthor = e.arguments?.getString("a"),
                 )
             }
             composable("library") {
@@ -414,7 +415,7 @@ fun AppRoot(
                     onBook = { nav.openBook(it) },
                     onAuthor = { nav.openAuthor(it) },
                     onRead = { nav.navigate("reader/$it") },
-                    onOpdsSearch = { q -> nav.navigate("opds/search/" + android.net.Uri.encode(q)) },
+                    onOpdsSearch = { q, a -> nav.navigate("opds/search/" + android.net.Uri.encode(q) + "?a=" + android.net.Uri.encode(a)) },
                 )
             }
             composable("author/{id}") { e ->
@@ -447,7 +448,7 @@ fun AppRoot(
                     currentTab = t.route
                 }
                 FloatingTabBar(
-                    selected = route,
+                    selected = currentTab,
                     newCount = newCount,
                     onTab = ::onTab,
                     onReader = { openReader() },

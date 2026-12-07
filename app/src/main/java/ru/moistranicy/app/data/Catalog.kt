@@ -85,6 +85,25 @@ object FantLab {
 
     private fun editionCover(id: Int) = "$SITE/images/editions/big/$id"
 
+    /**
+     * Новинки издательств FantLab (раздел fantlab.ru/pubnews): id произведений из свежих изданий,
+     * сначала первые издания (новые книги), потом переиздания.
+     */
+    suspend fun pubnewsWorkIds(): List<String> = withContext(Dispatchers.IO) {
+        val first = mutableListOf<String>(); val other = mutableListOf<String>()
+        for (page in 1..2) {
+            val o = runCatching { JSONObject(Http.get("$API/pubnews?lang=2&sort=popularity&page=$page")) }.getOrNull() ?: break
+            val arr = o.optJSONArray("objects") ?: break
+            for (i in 0 until arr.length()) {
+                val e = arr.optJSONObject(i) ?: continue
+                val w = e.optJSONObject("the_only_work") ?: continue
+                val wid = w.optInt("work_id", w.optInt("id", 0)).takeIf { it > 0 } ?: continue
+                (if (e.optInt("first_edition", 0) == 1) first else other) += "fl-$wid"
+            }
+        }
+        (first + other).distinct()
+    }
+
     suspend fun searchWorks(query: String, page: Int): Page<Book> = withContext(Dispatchers.IO) {
         val arr = JSONArray(Http.get("$API/search-works?q=${enc(query)}&page=$page&onlymatches=1"))
         val books = (0 until arr.length()).mapNotNull { i ->

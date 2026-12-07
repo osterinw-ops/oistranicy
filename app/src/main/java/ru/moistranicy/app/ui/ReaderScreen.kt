@@ -112,7 +112,7 @@ object ReaderUi {
 /** Цвета тем читалки: фон и текст. */
 private val READER_THEMES = listOf(
     "Светлая" to (Color(0xFFFFFFFF) to Color(0xFF1B1B1F)),
-    "Сепия" to (Color(0xFFE4CFA2) to Color(0xFF3A2816)),
+    "Сепия" to (Color(0xFFEBD7AE) to Color(0xFF2E1604)),
     "Тёмная" to (Color(0xFF121212) to Color(0xFFD6D2E0)),
 )
 
@@ -141,12 +141,17 @@ private fun parchment(w: Int, h: Int): androidx.compose.ui.graphics.ImageBitmap 
     for (y in 0 until bh) for (x in 0 until bw) {
         val n = 0.45f * l1(x.toFloat(), y.toFloat()) + 0.3f * l2(x.toFloat(), y.toFloat()) +
             0.17f * l3(x.toFloat(), y.toFloat()) + 0.08f * l4(x.toFloat(), y.toFloat())
-        val stain = ((n - 0.45f) * 2.2f).coerceIn(0f, 1f)           // тёмные разводы
+        val stain = ((n - 0.42f) * 2.0f).coerceIn(0f, 1f)           // разводы
         val dx = (x - bw / 2f) / (bw / 2f); val dy = (y - bh / 2f) / (bh / 2f)
-        val edge = ((dx * dx + dy * dy) / 2f).coerceIn(0f, 1f)        // края темнее
-        val grain = (rnd.nextFloat() - 0.5f) * 0.045f                  // мелкое зерно
-        val k = (1f - 0.17f * stain - 0.24f * edge * edge + grain).coerceIn(0.55f, 1.06f)
-        val r = (231 * k).toInt().coerceIn(0, 255); val gg = (210 * k).toInt().coerceIn(0, 255); val bb = (163 * k * (1f - 0.04f * stain)).toInt().coerceIn(0, 255)
+        // края старого листа: к краям бумага темнеет до рыже-коричневой, неровно (с шумом)
+        val r2 = Math.pow((Math.pow(Math.abs(dx).toDouble(), 3.0) + Math.pow(Math.abs(dy).toDouble(), 3.0)), 1.0 / 3.0).toFloat()
+        val edge = ((r2 - 0.45f + (n - 0.5f) * 0.35f) / 0.6f).coerceIn(0f, 1f).let { it * it }
+        val grain = (rnd.nextFloat() - 0.5f) * 0.05f                    // мелкое зерно
+        // центр — светлый пергамент, края — обожжённая охра
+        var cr = 244f + (205f - 244f) * edge; var cg = 229f + (138f - 229f) * edge; var cb = 194f + (66f - 194f) * edge
+        val dark = 1f - 0.13f * stain + grain
+        cr *= dark; cg *= dark * (1f - 0.03f * stain); cb *= dark * (1f - 0.10f * stain)
+        val r = cr.toInt().coerceIn(0, 255); val gg = cg.toInt().coerceIn(0, 255); val bb = cb.toInt().coerceIn(0, 255)
         px[y * bw + x] = (0xFF shl 24) or (r shl 16) or (gg shl 8) or bb
     }
     val bmp = android.graphics.Bitmap.createBitmap(px, bw, bh, android.graphics.Bitmap.Config.ARGB_8888)
@@ -721,7 +726,7 @@ fun LibraryScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
 
 /** Кнопка «Добавить книгу (FB2, EPUB)»: выбор файла, импорт и сразу в читалку. */
 @Composable
-fun AddBookButton(onOpen: (String) -> Unit, modifier: Modifier = Modifier) {
+fun AddBookButton(onOpen: (String) -> Unit, modifier: Modifier = Modifier, asLink: Boolean = false) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var importing by remember { mutableStateOf(false) }
@@ -739,6 +744,17 @@ fun AddBookButton(onOpen: (String) -> Unit, modifier: Modifier = Modifier) {
                 importing = false
             }
         }
+    }
+    if (asLink) {
+        Column(modifier) {
+            TextButton(onClick = { pick.launch(arrayOf("*/*")) }, enabled = !importing) {
+                Icon(Icons.Filled.Add, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(if (importing) "Открываю…" else "Добавить книгу")
+            }
+            error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+        }
+        return
     }
     Column(modifier) {
         OutlinedButton(onClick = { pick.launch(arrayOf("*/*")) }, enabled = !importing, modifier = Modifier.fillMaxWidth()) {

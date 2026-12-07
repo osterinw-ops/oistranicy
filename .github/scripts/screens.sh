@@ -75,5 +75,6 @@ adb shell input keyevent 4; sleep 2
 shot 14-shelf-reading-files shelf:READING 6
 shot 15-profile tab:profile 6
 shot 16-opds route:opds 5
+shot 17-search tab:search 10
 adb logcat -d | grep -iE "AndroidRuntime|FATAL|MoiReader|chromium" | tail -80 > "$OUT/logcat.txt" || true
 ls -la "$OUT"

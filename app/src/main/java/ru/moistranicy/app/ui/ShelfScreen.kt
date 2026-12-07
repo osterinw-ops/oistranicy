@@ -37,6 +37,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScrollableTabRow
+import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -412,12 +413,24 @@ fun ShelfScreen(
         },
     ) { pad ->
         Column(Modifier.padding(pad)) {
-            ScrollableTabRow(selectedTabIndex = tabIndex, edgePadding = 12.dp) {
+            // вкладки статусов: надписи антрацитово-серые, полоска под выбранной — оранжевая
+            val anthracite = if (isAppDark()) MaterialTheme.colorScheme.onSurface else androidx.compose.ui.graphics.Color(0xFF383E42)
+            ScrollableTabRow(
+                selectedTabIndex = tabIndex, edgePadding = 12.dp,
+                contentColor = anthracite,
+                indicator = { pos ->
+                    if (tabIndex < pos.size) androidx.compose.material3.TabRowDefaults.SecondaryIndicator(
+                        Modifier.tabIndicatorOffset(pos[tabIndex]), color = Coral,
+                    )
+                },
+            ) {
                 statuses.forEachIndexed { i, s ->
                     val count = if (s == ReadStatus.READING) files.size + readingNoFile.size
                     else groupsByStatus.getValue(s).sumOf { if (it.isAuthor) it.readBooks else it.lines.size }
                     Tab(
                         selected = tabIndex == i,
+                        selectedContentColor = anthracite,
+                        unselectedContentColor = anthracite.copy(alpha = 0.6f),
                         onClick = { ShelfUi.tab = s.ordinal },
                         text = { Text("${s.title} $count", style = MaterialTheme.typography.labelLarge) },
                     )
@@ -426,9 +439,15 @@ fun ShelfScreen(
             if (current == ReadStatus.READING && (reading.isNotEmpty() || files.isNotEmpty())) {
                 LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(top = 6.dp, bottom = 6.dp + barSpace())) {
                     item(key = "add-book") {
-                        AddBookButton(onOpen = onRead, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-                        androidx.compose.material3.TextButton(onClick = onOpds, modifier = Modifier.padding(horizontal = 8.dp)) {
-                            Text("Открыть OPDS-каталог")
+                        // две ссылки с иконками в одну строку: добавить файл и открыть OPDS-каталог
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            AddBookButton(onOpen = onRead, asLink = true)
+                            Spacer(Modifier.weight(1f))
+                            androidx.compose.material3.TextButton(onClick = onOpds) {
+                                Icon(androidx.compose.ui.res.painterResource(ru.moistranicy.app.R.drawable.ic_opds), null, Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("OPDS-каталог")
+                            }
                         }
                     }
                     items(files, key = { "f:" + it.id }) { b ->
@@ -503,7 +522,7 @@ fun ShelfScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
-                                    "Авторов: ${groups.size}",
+                                    "Прочитанных книг ${groups.sumOf { it.readBooks }} / циклов ${groups.sumOf { it.children.size }}",
                                     style = MaterialTheme.typography.labelLarge,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.weight(1f),
