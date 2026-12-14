@@ -27,7 +27,7 @@ STATE_FILE = os.path.join(STATE_DIR, "bot", "state.json")
 MEDIA_DIR = os.path.join(STATE_DIR, "bot", "media")
 LABEL = "bot-task"
 REPLY_MARK = "<!-- tg-reply -->"
-ALLOWED_FREQ = [1, 2, 3, 6, 12, 24]
+ALLOWED_FREQ = [1, 2, 3, 6, 12, 24, 168]
 
 DEFAULT_STATE = {
     "offset": 0,
@@ -167,7 +167,7 @@ HELP = (
     "Команды:\n"
     "/status — состояние и частота проверки\n"
     "/tasks — открытые задачи\n"
-    "/freq 1|2|3|6|12|24 — проверять раз в N часов\n"
+    "/freq 1|2|3|6|12|24|168 — проверять раз в N часов (168 = раз в неделю)\n"
     "/pause, /resume — приостановить и возобновить обработку\n"
     "/admins — список администраторов\n"
     "/removeadmin <id> — убрать администратора\n"
@@ -208,7 +208,7 @@ def handle_command(state, msg, text):
         except ValueError:
             n = 0
         if n not in ALLOWED_FREQ:
-            send(chat, "Укажите часы: " + ", ".join(map(str, ALLOWED_FREQ)) + ". Например: /freq 6", mid)
+            send(chat, "Укажите часы: " + ", ".join(map(str, ALLOWED_FREQ)) + ". Например: /freq 6 или /freq 168 (раз в неделю)", mid)
         else:
             state["interval_hours"] = n
             send(chat, "Готово: проверяю задачи раз в %d ч." % n, mid)
