@@ -148,7 +148,7 @@ private fun parchment(w: Int, h: Int): androidx.compose.ui.graphics.ImageBitmap 
         val edge = ((r2 - 0.45f + (n - 0.5f) * 0.35f) / 0.6f).coerceIn(0f, 1f).let { it * it }
         val grain = (rnd.nextFloat() - 0.5f) * 0.05f                    // мелкое зерно
         // центр — светлый пергамент, края — обожжённая охра
-        var cr = 244f + (205f - 244f) * edge; var cg = 229f + (138f - 229f) * edge; var cb = 194f + (66f - 194f) * edge
+        var cr = 244f + (226f - 244f) * edge; var cg = 229f + (190f - 229f) * edge; var cb = 194f + (145f - 194f) * edge
         val dark = 1f - 0.13f * stain + grain
         cr *= dark; cg *= dark * (1f - 0.03f * stain); cb *= dark * (1f - 0.10f * stain)
         val r = cr.toInt().coerceIn(0, 255); val gg = cg.toInt().coerceIn(0, 255); val bb = cb.toInt().coerceIn(0, 255)
