@@ -36,6 +36,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import ru.moistranicy.app.BuildConfig
 import androidx.compose.ui.graphics.Color
 import ru.moistranicy.app.data.AppPrefs
 import ru.moistranicy.app.data.FONT_SCALES
@@ -91,6 +92,12 @@ fun ProfileScreen(
         ) {
             AccountCard()
             SocialCard(onUser = onUser, onPeople = onPeople)
+            Text(
+                "Версия приложения ${BuildConfig.VERSION_NAME}",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
 
             // Прочитано по месяцам — последние 12 месяцев, текущий справа
             val readEntries = all.filter { it.status == ReadStatus.READ }
