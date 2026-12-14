@@ -21,7 +21,10 @@ object Novelties {
         if (books != null || loading) return
         loading = true
         try {
-            val year = Calendar.getInstance().get(Calendar.YEAR)
+            val now = Calendar.getInstance()
+            val year = now.get(Calendar.YEAR)
+            // в январе ещё показываем прошлогодние новинки
+            val allowedYears = if (now.get(Calendar.MONTH) == Calendar.JANUARY) setOf(year, year - 1) else setOf(year)
             val shelf = ShelfRepository.entries.value
             val ids = runCatching { FantLab.pubnewsWorkIds() }.getOrDefault(emptyList())
                 .filter { shelf[it]?.status != ReadStatus.READ }
@@ -29,9 +32,10 @@ object Novelties {
             val found = coroutineScope {
                 ids.map { id -> async { runCatching { FantLab.work(id).book }.getOrNull() } }.awaitAll()
             }.filterNotNull().filter { !isHiddenType(it.workType) && !it.isCycle }
-            // сначала книги этого года (со значком NEW), остальные — если таких мало
-            val (fresh, rest) = found.partition { it.year?.trim()?.toIntOrNull() == year }
-            books = (fresh + rest).take(5)
+            books = found
+                .filter { it.year?.trim()?.toIntOrNull() in allowedYears }
+                .shuffled()
+                .take(5)
         } finally {
             loading = false
         }
