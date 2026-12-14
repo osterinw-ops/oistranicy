@@ -3,6 +3,10 @@ on:
   schedule:
     - cron: '*/10 * * * *'
   workflow_dispatch:
+  workflow_run:
+    workflows: ["Build APK"]
+    types: [completed]
+    branches: [main]
 permissions:
   contents: write
   issues: write
@@ -11,6 +15,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   bridge:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     steps:
       - name: Check secrets
