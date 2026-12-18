@@ -202,10 +202,16 @@ fun AppRoot(
     val newCount = cycles.values.sumOf { it.newIds.size }
     val context = LocalContext.current
 
-    fun goTab(r: String) = nav.navigate(r) {
-        popUpTo(nav.graph.findStartDestination().id) { saveState = true }
-        launchSingleTop = true
-        restoreState = true
+    fun goTab(r: String) {
+        val top = nav.currentBackStackEntry?.destination?.route
+        // с вложенного экрана (читалка, OPDS) не сохраняем его в стек вкладки,
+        // иначе при возврате на вкладку он откроется снова
+        val fromNested = top != null && tabs.none { it.route == top }
+        nav.navigate(r) {
+            popUpTo(nav.graph.findStartDestination().id) { saveState = !fromNested }
+            launchSingleTop = true
+            restoreState = !fromNested
+        }
     }
 
     LaunchedEffect(openRequest) {
