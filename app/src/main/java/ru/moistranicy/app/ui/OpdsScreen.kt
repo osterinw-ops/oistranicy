@@ -48,6 +48,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -88,19 +89,77 @@ fun OpdsScreen(onBack: () -> Unit, onOpenBook: (String) -> Unit, initialQuery: S
     /** Идёт поиск по папкам каталога: что ищем и журнал шагов (показываем поверх ленты). */
     var hunting by remember { mutableStateOf<String?>(null) }
     val huntLog = remember { mutableStateListOf<String>() }
+    var initialSearchDone by rememberSaveable { mutableStateOf(false) }
+    var searchError by remember { mutableStateOf<String?>(null) }
+    var retrySearch by remember { mutableStateOf<(() -> Unit)?>(null) }
 
     /** Поиск через «По авторам» → буквы → автор → книга; ленты по пути видны на заднем плане. */
     suspend fun hunt(cat: OpdsCatalog, author: String, title: String?) {
         hunting = listOfNotNull(title?.let { "«$it»" }, author).joinToString(" — ")
         huntLog.clear()
         try {
-            val f = Opds.findByAuthor(cat, author, title) { msg, feed ->
-                huntLog.add(msg)
-                if (feed != null) { stack.add(feed) }
+            var lastError: Throwable? = null
+            for (attempt in 1..3) {
+                huntLog.add("Попытка №$attempt")
+                val attemptFeeds = mutableListOf<OpdsFeed>()
+                try {
+                    val f = Opds.findByAuthor(cat, author, title) { msg, feed ->
+                        huntLog.add(msg)
+                        if (feed != null) attemptFeeds.add(feed)
+                    }
+                    stack.addAll(attemptFeeds)
+                    stack.add(f)
+                    return
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    lastError = e
+                    huntLog.add("Ошибка: ${Opds.humanError(e)}")
+                }
             }
-            stack.add(f)
+            throw lastError ?: java.io.IOException("Не удалось выполнить поиск")
         } finally {
             hunting = null
+        }
+    }
+
+    fun runCatalogSearch(cat: OpdsCatalog, q: String, tpl: String) {
+        loading = true; error = null
+        scope.launch {
+            try {
+                val f = runCatching { Opds.loadPage(Opds.searchUrl(tpl, q), cat) }.getOrNull()
+                if (f != null && f.entries.isNotEmpty()) stack.add(f) else hunt(cat, q, null)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val msg = Opds.humanError(e)
+                error = msg; searchError = msg
+                retrySearch = { runCatalogSearch(cat, q, tpl) }
+            } finally {
+                loading = false
+            }
+        }
+    }
+
+    fun runInitialSearch(cat: OpdsCatalog, q: String, a: String?) {
+        loading = true; error = null
+        scope.launch {
+            try {
+                val ok = a != null && runCatching { hunt(cat, a, q) }.onFailure { if (it is CancellationException) throw it }.isSuccess
+                if (!ok) {
+                    val root = stack.firstOrNull() ?: Opds.load(cat.url, cat).also { stack.add(it) }
+                    val tpl = root.searchTemplate
+                    if (tpl != null) { stack.add(Opds.loadPage(Opds.searchUrl(tpl, q), cat)); error = null }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val msg = Opds.humanError(e)
+                error = msg; searchError = msg
+                retrySearch = { runInitialSearch(cat, q, a) }
+            } finally {
+                loading = false
+            }
         }
     }
 
@@ -126,24 +185,12 @@ fun OpdsScreen(onBack: () -> Unit, onOpenBook: (String) -> Unit, initialQuery: S
     // «Найти в OPDS» из карточки книги: в избранном каталоге идём «По авторам» до автора и книги;
     // не вышло (нет раздела авторов) — пробуем поиск каталога по названию
     LaunchedEffect(initialQuery, initialAuthor) {
+        if (initialSearchDone) return@LaunchedEffect
         val q = initialQuery?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
         val cat = Opds.favorite() ?: return@LaunchedEffect
-        catalog = cat; query = q; loading = true; error = null
-        try {
-            val a = initialAuthor?.takeIf { it.isNotBlank() }
-            val ok = a != null && runCatching { hunt(cat, a, q) }.onFailure { if (it is CancellationException) throw it; error = Opds.humanError(it) }.isSuccess
-            if (!ok) {
-                val root = stack.firstOrNull() ?: Opds.load(cat.url, cat).also { stack.add(it) }
-                val tpl = root.searchTemplate
-                if (tpl != null) { stack.add(Opds.loadPage(Opds.searchUrl(tpl, q), cat)); error = null }
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            error = Opds.humanError(e)
-        } finally {
-            loading = false
-        }
+        initialSearchDone = true
+        catalog = cat; query = q
+        runInitialSearch(cat, q, initialAuthor?.takeIf { it.isNotBlank() })
     }
 
     fun back() {
@@ -243,20 +290,7 @@ fun OpdsScreen(onBack: () -> Unit, onOpenBook: (String) -> Unit, initialQuery: S
                         )
                         IconButton(enabled = query.isNotBlank() && hunting == null, onClick = {
                             val cat = catalog!!; val q = query.trim()
-                            loading = true; error = null
-                            scope.launch {
-                                try {
-                                    // сначала поиск каталога; ошибка или пусто — идём по авторам (запрос = фамилия автора)
-                                    val f = runCatching { Opds.loadPage(Opds.searchUrl(tpl, q), cat) }.getOrNull()
-                                    if (f != null && f.entries.isNotEmpty()) stack.add(f) else hunt(cat, q, null)
-                                } catch (e: CancellationException) {
-                                    throw e
-                                } catch (e: Exception) {
-                                    error = Opds.humanError(e)
-                                } finally {
-                                    loading = false
-                                }
-                            }
+                            runCatalogSearch(cat, q, tpl)
                         }) {
                             Icon(Icons.Filled.Search, "Найти")
                         }
@@ -310,6 +344,27 @@ fun OpdsScreen(onBack: () -> Unit, onOpenBook: (String) -> Unit, initialQuery: S
                 }
             }
         }
+    }
+    searchError?.let { msg ->
+        AlertDialog(
+            onDismissRequest = { searchError = null },
+            title = { Text("Ошибка поиска в OPDS") },
+            text = { Text(msg) },
+            confirmButton = {
+                Button(onClick = {
+                    searchError = null
+                    retrySearch?.invoke()
+                }) { Text("Повторить поиск") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    searchError = null
+                    retrySearch = null
+                    hunting = null
+                    loading = false
+                }) { Text("Закончить поиск") }
+            },
+        )
     }
     if (adding) AddCatalogDialog(
         onDismiss = { adding = false },
