@@ -521,12 +521,7 @@ fun ShelfScreen(
                                 Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Text(
-                                    "Прочитанных книг ${groups.sumOf { it.readBooks }} / циклов ${groups.sumOf { it.children.size }}",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.weight(1f),
-                                )
+                                Spacer(Modifier.weight(1f))
                                 Text(
                                     when (ShelfUi.readSort) { 1 -> "по числу книг"; 2 -> "по оценке"; else -> "по фамилии" },
                                     style = MaterialTheme.typography.labelMedium,
@@ -773,13 +768,13 @@ private fun AuthorGroupHeader(g: Group, open: Boolean, onAuthor: (String) -> Uni
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                "прочитано книг: ${g.readBooks}",
+                "Прочитано книг: ${g.readBooks}",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.primary,
             )
             if (g.children.isNotEmpty()) {
                 Text(
-                    "прочитано серий: ${g.children.size}",
+                    "Прочитано серий: ${g.children.size}",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
