@@ -24,6 +24,9 @@ object ReaderPrefs {
         private set
     var justify by mutableStateOf(true)
         private set
+    /** Яркость страницы читалки: 0.2..1.0. */
+    var brightness by mutableFloatStateOf(1f)
+        private set
 
     fun init(context: Context) {
         if (::sp.isInitialized) return
@@ -34,15 +37,19 @@ object ReaderPrefs {
         theme = sp.getInt("theme", 0)
         serif = sp.getBoolean("serif", true)
         justify = sp.getBoolean("justify", true)
+        brightness = sp.getFloat("brightness", 1f)
     }
 
     fun set(
         fontSize: Int = this.fontSize, lineHeight: Float = this.lineHeight, margin: Int = this.margin,
         theme: Int = this.theme, serif: Boolean = this.serif, justify: Boolean = this.justify,
+        brightness: Float = this.brightness,
     ) {
         this.fontSize = fontSize.coerceIn(12, 40); this.lineHeight = lineHeight; this.margin = margin
         this.theme = theme; this.serif = serif; this.justify = justify
+        this.brightness = brightness.coerceIn(0.2f, 1f)
         sp.edit().putInt("fontSize", this.fontSize).putFloat("lineHeight", lineHeight).putInt("margin", margin)
-            .putInt("theme", theme).putBoolean("serif", serif).putBoolean("justify", justify).apply()
+            .putInt("theme", theme).putBoolean("serif", serif).putBoolean("justify", justify)
+            .putFloat("brightness", this.brightness).apply()
     }
 }
