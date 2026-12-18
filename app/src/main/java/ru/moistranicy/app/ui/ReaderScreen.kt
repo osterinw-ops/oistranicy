@@ -518,6 +518,13 @@ fun ReaderScreen(bookId: String, onBack: () -> Unit, onLibrary: () -> Unit, onSh
                 }
             }
         }
+        if (ReaderPrefs.brightness < 0.999f) {
+            Box(
+                Modifier.matchParentSize().background(
+                    Color.Black.copy(alpha = (1f - ReaderPrefs.brightness).coerceIn(0f, 0.8f)),
+                ),
+            )
+        }
     }
 
     when (sheet) {
@@ -562,6 +569,15 @@ fun ReaderScreen(bookId: String, onBack: () -> Unit, onLibrary: () -> Unit, onSh
                         FilterChip(ReaderPrefs.theme == i, { ReaderPrefs.set(theme = i) }, { Text(l) })
                     }
                 }
+                Spacer(Modifier.height(10.dp))
+                Text("Яркость", style = MaterialTheme.typography.titleSmall)
+                Slider(
+                    value = ReaderPrefs.brightness,
+                    onValueChange = { ReaderPrefs.set(brightness = it) },
+                    valueRange = 0.2f..1f,
+                    colors = SliderDefaults.colors(thumbColor = Coral, activeTrackColor = Violet),
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
         }
     }
