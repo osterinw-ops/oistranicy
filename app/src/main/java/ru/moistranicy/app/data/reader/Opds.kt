@@ -136,6 +136,7 @@ object Opds {
         val words = norm(author).split(' ').filter { it.length > 1 }
         if (words.isEmpty()) throw IOException("Не указан автор")
         val surname = words.last()
+        val given = words.dropLast(1)
         step("Открываю каталог «${cat.title}»", null)
         val root = load(cat.url, cat)
         step("Каталог открыт", root)
@@ -145,18 +146,24 @@ object Opds {
         var feed = loadAll(section.navigation!!.href, cat)
         step("Ищу фамилию «${surname.replaceFirstChar { it.uppercase() }}»", feed)
 
+        // Автор должен совпадать по фамилии и имени (и отчеству, если оно есть в запросе):
+        // иначе раньше нужного автора находится однофамилец.
         fun isAuthor(e: OpdsEntry): Boolean {
             val t = norm(e.title).split(' ')
-            return surname in t && (words.size == 1 || words.any { it != surname && t.any { w -> w.startsWith(it.take(3)) } })
+            return surname in t && given.all { it in t }
         }
-        var authorFeed: OpdsFeed? = null
+        val authorFeeds = mutableListOf<OpdsFeed>()
         for (depth in 0 until 15) {
             val navs = feed.entries.filter { it.navigation != null }
-            val hit = navs.firstOrNull { isAuthor(it) }
-            if (hit != null) {
-                step("Нашёл автора «${hit.title}»", null)
-                authorFeed = loadAll(hit.navigation!!.href, cat, 3)
-                step("Папка автора «${hit.title}»", authorFeed)
+            val hits = navs.filter { isAuthor(it) }
+            if (hits.isNotEmpty()) {
+                // одинаковые ФИО могут быть у разных папок — книгу ищем во всех по очереди
+                for (hit in hits) {
+                    step("Нашёл автора «${hit.title}»", null)
+                    val f = loadAll(hit.navigation!!.href, cat, 3)
+                    step("Папка автора «${hit.title}»", f)
+                    authorFeeds.add(f)
+                }
                 break
             }
             // буквы: «А» → «Аз» → «Ази»… — берём самый длинный префикс фамилии
@@ -169,27 +176,29 @@ object Opds {
             step("Открываю «${pref.title}»", null)
             feed = loadAll(pref.navigation!!.href, cat)
             step("Внутри «${pref.title}»", feed)
-            if (navs.size == 1 && norm(pref.title).startsWith(surname)) { authorFeed = feed; break }
+            if (navs.size == 1 && norm(pref.title).startsWith(surname)) { authorFeeds.add(feed); break }
         }
-        val af = authorFeed ?: throw IOException("Автор «$author» в каталоге не найден")
-        if (title.isNullOrBlank()) return af
+        if (authorFeeds.isEmpty()) throw IOException("Автор «$author» в каталоге не найден")
+        if (title.isNullOrBlank()) return authorFeeds.first()
 
         // в папке автора: книги прямо здесь или в подпапках («Книги по алфавиту», «Все книги»…)
         val want = norm(title)
         fun match(e: OpdsEntry) = e.downloads.isNotEmpty() && norm(e.title).let { it.contains(want) || want.contains(it) && it.length > 3 }
-        af.entries.filter(::match).takeIf { it.isNotEmpty() }?.let { return af.copy(title = "«$title»", entries = it, next = null) }
-        val subs = af.entries.filter { it.navigation != null }
-            .sortedByDescending { e -> norm(e.title).let { t -> listOf("алфавит", "все", "книги", "без серии").count { t.contains(it) } } }
-            .take(6)
-        for (sub in subs) {
-            step("Смотрю «${sub.title}»", null)
-            val f = runCatching { loadAll(sub.navigation!!.href, cat, 8) }.getOrNull() ?: continue
-            step("Ищу «$title» в «${sub.title}»", f)
-            val found = f.entries.filter(::match)
-            if (found.isNotEmpty()) return f.copy(title = "«$title»", entries = found, next = null)
+        for (af in authorFeeds) {
+            af.entries.filter(::match).takeIf { it.isNotEmpty() }?.let { return af.copy(title = "«$title»", entries = it, next = null) }
+            val subs = af.entries.filter { it.navigation != null }
+                .sortedByDescending { e -> norm(e.title).let { t -> listOf("алфавит", "все", "книги", "без серии").count { t.contains(it) } } }
+                .take(6)
+            for (sub in subs) {
+                step("Смотрю «${sub.title}»", null)
+                val f = runCatching { loadAll(sub.navigation!!.href, cat, 8) }.getOrNull() ?: continue
+                step("Ищу «$title» в «${sub.title}»", f)
+                val found = f.entries.filter(::match)
+                if (found.isNotEmpty()) return f.copy(title = "«$title»", entries = found, next = null)
+            }
         }
-        step("Книга «$title» не найдена — показываю папку автора", af)
-        return af
+        step("Книга «$title» не найдена — показываю папку автора", authorFeeds.first())
+        return authorFeeds.first()
     }
 
     fun formatOf(l: OpdsLink): String? {
