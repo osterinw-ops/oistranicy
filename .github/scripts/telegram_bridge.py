@@ -27,6 +27,7 @@ STATE_FILE = os.path.join(STATE_DIR, "bot", "state.json")
 MEDIA_DIR = os.path.join(STATE_DIR, "bot", "media")
 LABEL = "bot-task"
 REPLY_MARK = "<!-- tg-reply -->"
+SEND_MARK = "<!-- tg-send -->"
 ALLOWED_FREQ = [1, 2, 3, 6, 12, 24, 168]
 
 DEFAULT_STATE = {
@@ -302,7 +303,9 @@ def process_replies(state):
     sent = set(state["sent_comments"])
     chats = {}
     for c in comments:
-        if c["id"] in sent or REPLY_MARK not in (c.get("body") or ""):
+        body = c.get("body") or ""
+        is_raw = SEND_MARK in body
+        if c["id"] in sent or (REPLY_MARK not in body and not is_raw):
             continue
         num = int(c["issue_url"].rsplit("/", 1)[1])
         if num not in chats:
@@ -313,8 +316,8 @@ def process_replies(state):
         state["sent_comments"].append(c["id"])
         if not target:
             continue
-        text = c["body"].replace(REPLY_MARK, "").strip()
-        send(target[0], "Задача #%d:\n%s" % (num, text), target[1])
+        text = body.replace(REPLY_MARK, "").replace(SEND_MARK, "").strip()
+        send(target[0], text if is_raw else "Задача #%d:\n%s" % (num, text), target[1])
 
 
 def notify_new_build(state):
