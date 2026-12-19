@@ -84,6 +84,10 @@ fun ProfileScreen(
         .flatMap { it.book.authors.map { a -> a.name } }
         .groupingBy { it }.eachCount()
         .entries.sortedByDescending { it.value }.take(5)
+    val nightSeconds = ru.moistranicy.app.data.reader.ReadingStats.nightSeconds
+    val achievements = remember(shelf, libraryState, nightSeconds) {
+        ru.moistranicy.app.data.Achievements.evaluate(shelf, libraryState, nightSeconds)
+    }
 
     Scaffold(contentWindowInsets = NoInsets, topBar = { AppTopBar("Мой профиль") }) { pad ->
         Column(
@@ -121,6 +125,8 @@ fun ProfileScreen(
                     if (pair.size == 1) Spacer(Modifier.weight(1f))
                 }
             }
+
+            AchievementsCard(achievements)
 
             // любимые жанры — одной строкой через «|», сколько поместится
             val genres = favoriteGenres(all.filter { it.status == ReadStatus.READ })
