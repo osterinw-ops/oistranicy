@@ -581,6 +581,18 @@ fun BookScreen(
                     )
                 }
             }
+            val nightSec = ru.moistranicy.app.data.reader.ReadingStats.nightSeconds
+            val bookAchievements = remember(book.id, shelf, library, nightSec) {
+                ru.moistranicy.app.data.Achievements.forBook(book, shelf, library, nightSec)
+            }
+            if (bookAchievements.isNotEmpty()) {
+                Spacer(Modifier.height(16.dp))
+                Text("Ачивки за эту книгу", style = MaterialTheme.typography.titleSmall)
+                Spacer(Modifier.height(6.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    bookAchievements.forEach { a -> AchievementBadge(a, earned = false, size = 44.dp) }
+                }
+            }
             Spacer(Modifier.height(24.dp))
         }
     }
