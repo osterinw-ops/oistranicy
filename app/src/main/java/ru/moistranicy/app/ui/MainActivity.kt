@@ -22,6 +22,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import android.Manifest
 import android.content.Intent
 import kotlinx.coroutines.launch
@@ -436,7 +438,9 @@ fun AppRoot(
         Box(Modifier.align(Alignment.BottomCenter)) {
             if (!inReader || ReaderUi.menu) {
                 fun onTab(t: Tab) {
-                    if (currentTab == t.route) {
+                    val same = currentTab == t.route
+                    currentTab = t.route
+                    if (same) {
                         // повторное нажатие: сбросить вкладку к начальной странице
                         when (t.route) {
                             "search" -> resetSearch()
@@ -452,7 +456,6 @@ fun AppRoot(
                     } else {
                         goTab(t.route)
                     }
-                    currentTab = t.route
                 }
                 FloatingTabBar(
                     selected = currentTab,
@@ -503,12 +506,21 @@ private fun FloatingTabBar(selected: String?, newCount: Int, onTab: (Tab) -> Uni
                     androidx.compose.animation.core.tween(280, easing = androidx.compose.animation.core.FastOutSlowInEasing),
                     label = "tabBg",
                 )
+                val interaction = remember { MutableInteractionSource() }
+                val pressed by interaction.collectIsPressedAsState()
+                val pressScale by androidx.compose.animation.core.animateFloatAsState(
+                    if (pressed) 0.82f else 1f,
+                    androidx.compose.animation.core.tween(110),
+                    label = "tabPress",
+                )
+                val selectScale by androidx.compose.animation.core.animateFloatAsState(
+                    if (on) 1.08f else 1f,
+                    androidx.compose.animation.core.spring(dampingRatio = 0.45f, stiffness = 500f),
+                    label = "tabSelect",
+                )
                 Box(
                     Modifier.weight(1f).fillMaxHeight()
-                        .clickable(
-                            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                            indication = null,
-                        ) { onTab(t) }
+                        .clickable(interactionSource = interaction, indication = null) { onTab(t) }
                         .semantics { contentDescription = t.label },
                     contentAlignment = Alignment.Center,
                 ) {
@@ -530,7 +542,9 @@ private fun FloatingTabBar(selected: String?, newCount: Int, onTab: (Tab) -> Uni
                             else -> Icon(t.icon!!, null, tint = tint, modifier = Modifier.size(25.dp))
                         }
                     }
-                    if (t.route == "shelf" && newCount > 0) BadgedBox(badge = { Badge { Text("$newCount") } }) { icon() } else icon()
+                    Box(Modifier.graphicsLayer { scaleX = pressScale * selectScale; scaleY = pressScale * selectScale }) {
+                        if (t.route == "shelf" && newCount > 0) BadgedBox(badge = { Badge { Text("$newCount") } }) { icon() } else icon()
+                    }
                 }
             }
         }
