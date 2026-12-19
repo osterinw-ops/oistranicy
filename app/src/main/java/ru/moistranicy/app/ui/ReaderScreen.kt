@@ -259,6 +259,21 @@ fun ReaderScreen(bookId: String, onBack: () -> Unit, onLibrary: () -> Unit, onSh
         withContext(Dispatchers.IO) { runCatching { Linker.onOpen(book) } }
     }
 
+    // учитываем время чтения (в том числе ночное) для достижений
+    LaunchedEffect(bookId) {
+        var last = System.currentTimeMillis()
+        while (true) {
+            kotlinx.coroutines.delay(15000)
+            val now = System.currentTimeMillis()
+            val secs = (now - last) / 1000
+            last = now
+            if (!menu && secs in 1..3600) {
+                val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+                ru.moistranicy.app.data.reader.ReadingStats.add(secs, hour)
+            }
+        }
+    }
+
     fun save() {
         val frac = if (pages <= 1) 0f else page.toFloat() / pages
         Library.savePosition(bookId, chapter, frac)
