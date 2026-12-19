@@ -324,6 +324,11 @@ def notify_new_build(state):
     if not run:
         return
     sha = run["head_sha"]
+    # если main уже ушёл вперёд, эта сборка устарела — уведомим о сборке актуального HEAD
+    ref = gh("GET", "/repos/%s/git/ref/heads/main" % REPO) or {}
+    head = ((ref.get("object") or {}).get("sha") or "")
+    if head and sha != head:
+        return
     last = state.get("notified_sha") or ""
     if sha == last:
         return

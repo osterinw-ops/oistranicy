@@ -7,7 +7,7 @@ permissions:
   contents: write
 concurrency:
   group: build-apk
-  cancel-in-progress: false
+  cancel-in-progress: true
 jobs:
   build:
     runs-on: ubuntu-latest
