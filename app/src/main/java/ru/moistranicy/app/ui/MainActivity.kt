@@ -127,6 +127,7 @@ class MainActivity : ComponentActivity() {
         ru.moistranicy.app.data.reader.Library.init(applicationContext)
         ru.moistranicy.app.data.reader.Opds.init(applicationContext)
         ru.moistranicy.app.data.reader.ReaderPrefs.init(applicationContext)
+        ru.moistranicy.app.data.reader.ReadingStats.init(applicationContext)
         AuthorStats.init(applicationContext)
         KnownAuthors.init(applicationContext)
         RecBlock.init(applicationContext)
