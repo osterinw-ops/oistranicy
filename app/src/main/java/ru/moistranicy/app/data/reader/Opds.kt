@@ -191,7 +191,7 @@ object Opds {
                 .take(6)
             for (sub in subs) {
                 step("Смотрю «${sub.title}»", null)
-                val f = runCatching { loadAll(sub.navigation!!.href, cat, 8) }.getOrNull() ?: continue
+                val f = runCatching { loadAll(sub.navigation!!.href, cat, 100) }.getOrNull() ?: continue
                 step("Ищу «$title» в «${sub.title}»", f)
                 val found = f.entries.filter(::match)
                 if (found.isNotEmpty()) return f.copy(title = "«$title»", entries = found, next = null)

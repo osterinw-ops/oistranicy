@@ -242,13 +242,7 @@ private fun SettingsCard(onOpds: () -> Unit = {}) {
 
 @Composable
 private fun Card(content: @Composable () -> Unit) {
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant)
-            .padding(16.dp),
-    ) { content() }
+    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) { content() }
 }
 
 @Composable

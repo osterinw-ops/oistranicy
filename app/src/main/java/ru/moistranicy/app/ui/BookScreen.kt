@@ -1,9 +1,10 @@
-@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 
 package ru.moistranicy.app.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -168,6 +169,8 @@ fun BookScreen(
     var markAllStep by remember(id) { mutableIntStateOf(0) }
 
     var confirmRemove by remember(id) { mutableStateOf(false) }
+    var confirmDeleteFile by remember(id) { mutableStateOf(false) }
+    var achDialog by remember(id) { mutableStateOf<ru.moistranicy.app.data.Achievement?>(null) }
     fun removeFromShelf() {
         ShelfRepository.remove(id)
         CycleRepository.onBookRemoved(id)
@@ -179,6 +182,15 @@ fun BookScreen(
             text = { Text("Статус, оценка и дата прочтения этой книги будут удалены. Саму книгу можно снова найти и добавить.") },
             confirmButton = { TextButton(onClick = { confirmRemove = false; removeFromShelf() }) { Text("Убрать") } },
             dismissButton = { TextButton(onClick = { confirmRemove = false }) { Text("Отмена") } },
+        )
+    }
+    if (confirmDeleteFile && file != null) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { confirmDeleteFile = false },
+            title = { Text("Удалить файл с устройства?") },
+            text = { Text("Файл «${file.title}» будет удалён из читалки. Книга останется на полке.") },
+            confirmButton = { TextButton(onClick = { confirmDeleteFile = false; ru.moistranicy.app.data.reader.Library.remove(file.id) }) { Text("Удалить") } },
+            dismissButton = { TextButton(onClick = { confirmDeleteFile = false }) { Text("Отмена") } },
         )
     }
 
@@ -542,8 +554,24 @@ fun BookScreen(
             // файл книги уже в библиотеке читалки — читать с места остановки
             if (file != null) {
                 Spacer(Modifier.height(12.dp))
-                Button(onClick = { onRead(file.id) }, modifier = Modifier.fillMaxWidth()) {
-                    Text(if (file.progress > 0.005f) "Читать · ${(file.progress * 100).toInt()}%" else "Читать")
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Button(onClick = { onRead(file.id) }, modifier = Modifier.weight(1f)) {
+                        Text(if (file.progress > 0.005f) "Читать · ${(file.progress * 100).toInt()}%" else "Читать")
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Box(
+                        Modifier.size(48.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
+                            .combinedClickable(onClick = { onRead(file.id) }, onLongClick = { confirmDeleteFile = true }),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            file.format,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
                 }
                 Spacer(Modifier.height(8.dp))
             }
@@ -590,12 +618,14 @@ fun BookScreen(
                 Text("Ачивки за эту книгу", style = MaterialTheme.typography.titleSmall)
                 Spacer(Modifier.height(6.dp))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    bookAchievements.forEach { a -> AchievementBadge(a, earned = false, size = 44.dp) }
+                    bookAchievements.forEach { a -> AchievementBadge(a, earned = false, size = 44.dp) { achDialog = a } }
                 }
             }
             Spacer(Modifier.height(24.dp))
         }
     }
+
+    achDialog?.let { a -> AchievementInfoDialog(a) { achDialog = null } }
 
     if (rateDialog && book != null) {
         var pick by remember(id) { mutableIntStateOf(shelf[id]?.rating ?: 0) }

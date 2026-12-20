@@ -768,17 +768,10 @@ private fun AuthorGroupHeader(g: Group, open: Boolean, onAuthor: (String) -> Uni
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                "Прочитано книг: ${g.readBooks}",
+                "Прочитано книг ${g.readBooks} / Циклов ${g.children.size}",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.primary,
             )
-            if (g.children.isNotEmpty()) {
-                Text(
-                    "Прочитано серий: ${g.children.size}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
         }
         Text(
             if (open) "Свернуть" else "Раскрыть",

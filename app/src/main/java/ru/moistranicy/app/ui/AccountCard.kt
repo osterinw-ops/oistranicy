@@ -50,13 +50,7 @@ private val YandexRed = Color(0xFFFC3F1D)
 /** Аккаунт: вход через Яндекс ID, синхронизация полки с Яндекс Диском. */
 @Composable
 fun AccountCard() {
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant)
-            .padding(16.dp),
-    ) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
         if (Account.isLoggedIn) LoggedIn() else LoggedOut()
     }
 }
@@ -175,13 +169,7 @@ fun SocialCard(onUser: (String) -> Unit, onPeople: () -> Unit) {
     androidx.compose.runtime.LaunchedEffect(Account.token) {
         me = runCatching { ru.moistranicy.app.data.SocialApi.me() }.onFailure { error = ru.moistranicy.app.data.friendlyError(it) }.getOrNull()
     }
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant)
-            .padding(16.dp),
-    ) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
         Text("Друзья", style = MaterialTheme.typography.titleMedium)
         val m = me
         if (m == null) {
