@@ -409,6 +409,10 @@ fun AppRoot(
                     onUser = { nav.openUser(it) },
                     onPeople = { nav.navigate("people") },
                     onAuthor = { nav.openAuthor(it) },
+                    onGenre = {
+                        showRecsForGenre(it)
+                        goTab("recs")
+                    },
                     onOpds = { nav.navigate("opds") },
                     onShelf = { st ->
                         ShelfUi.tab = st.ordinal

@@ -2,40 +2,43 @@
 
 package ru.moistranicy.app.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import ru.moistranicy.app.data.isHiddenType
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
@@ -45,13 +48,10 @@ import kotlinx.coroutines.launch
 import ru.moistranicy.app.data.AuthorHit
 import ru.moistranicy.app.data.Book
 import ru.moistranicy.app.data.FantLab
-import ru.moistranicy.app.data.GoogleBooks
 import ru.moistranicy.app.data.Page
 import ru.moistranicy.app.data.Typos
-import androidx.compose.foundation.clickable
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.ui.text.font.FontWeight
+import ru.moistranicy.app.data.YandexBooks
+import ru.moistranicy.app.data.isHiddenType
 
 /** Постраничная загрузка результатов. */
 class PagedState<T>(private val loader: suspend (query: String, page: Int) -> Page<T>) {
@@ -102,23 +102,15 @@ class PagedState<T>(private val loader: suspend (query: String, page: Int) -> Pa
     }
 }
 
-/** ALL — одна страница: сверху авторы, ниже книги (FantLab). */
-private enum class SearchMode(val title: String) {
-    ALL("Книги и авторы"), GOOGLE("Google Книги")
-}
-
 /** Состояние поиска живёт, пока открыто приложение. */
-/** Поиск книги в Яндекс Книгах (книги, которых нет на FantLab). */
-private fun yandexBooks(q: String) = "https://books.yandex.ru/search/all?text=" + android.net.Uri.encode(q.trim())
-
 private object SearchHolder {
     var query by mutableStateOf("")
-    var mode by mutableStateOf(SearchMode.ALL)
     /** Показаны все найденные авторы (иначе — первые несколько). */
     var allAuthors by mutableStateOf(false)
     var works = PagedState<Book> { q, p -> FantLab.searchWorks(q, p) }
     var authors = PagedState<AuthorHit> { q, p -> FantLab.searchAuthors(q, p) }
-    var google = PagedState<Book> { q, p -> GoogleBooks.search(q, p) }
+    /** Запасной поиск по Яндекс Книгам, если на FantLab ничего нет. */
+    var yandex = PagedState<Book> { q, p -> YandexBooks.search(q, p) }
     /** Меняется при сбросе — поле ввода получает фокус. */
     var resetNonce by mutableIntStateOf(0)
     /** Пользователь набирает текст (показываем подсказки авторов). */
@@ -131,11 +123,10 @@ private object SearchHolder {
 /** Полный сброс поиска (повторное нажатие на вкладку «Поиск»). */
 fun resetSearch() {
     SearchHolder.query = ""
-    SearchHolder.mode = SearchMode.ALL
     SearchHolder.allAuthors = false
     SearchHolder.works = PagedState { q, p -> FantLab.searchWorks(q, p) }
     SearchHolder.authors = PagedState { q, p -> FantLab.searchAuthors(q, p) }
-    SearchHolder.google = PagedState { q, p -> GoogleBooks.search(q, p) }
+    SearchHolder.yandex = PagedState { q, p -> YandexBooks.search(q, p) }
     SearchHolder.typing = false
     SearchHolder.didYouMean = null
     SearchHolder.didYouMeanFor = null
@@ -157,14 +148,12 @@ fun SearchScreen(onBook: (String) -> Unit, onAuthor: (String) -> Unit) {
         if (q.length < 2) return
         focus.clearFocus()
         SearchHolder.typing = false
-        when (SearchHolder.mode) {
-            SearchMode.ALL -> {
-                SearchHolder.allAuthors = false
-                SearchHolder.authors.search(scope, q)
-                SearchHolder.works.search(scope, q)
-            }
-            SearchMode.GOOGLE -> SearchHolder.google.search(scope, q)
-        }
+        SearchHolder.allAuthors = false
+        SearchHolder.didYouMean = null
+        SearchHolder.didYouMeanFor = null
+        SearchHolder.yandex = PagedState { query2, page -> YandexBooks.search(query2, page) }
+        SearchHolder.authors.search(scope, q)
+        SearchHolder.works.search(scope, q)
     }
 
     Scaffold(contentWindowInsets = NoInsets, topBar = { AppTopBar("Мой поиск") }) { pad ->
@@ -184,23 +173,6 @@ fun SearchScreen(onBook: (String) -> Unit, onAuthor: (String) -> Unit) {
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { run() }),
             )
-            Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                SearchMode.entries.forEach { m ->
-                    FilterChip(
-                        selected = SearchHolder.mode == m,
-                        onClick = {
-                            SearchHolder.mode = m
-                            val state = when (m) {
-                                SearchMode.ALL -> SearchHolder.works.loadedQuery
-                                SearchMode.GOOGLE -> SearchHolder.google.loadedQuery
-                            }
-                            if (state != SearchHolder.query.trim()) run()
-                        },
-                        label = { Text(m.title) },
-                        modifier = Modifier.padding(end = 8.dp),
-                    )
-                }
-            }
             // подсказки авторов при наборе (в т. ч. с исправлением раскладки и опечаток)
             val q = SearchHolder.query.trim()
             val hints = remember(q) {
@@ -226,16 +198,12 @@ fun SearchScreen(onBook: (String) -> Unit, onAuthor: (String) -> Unit) {
                 }
             }
 
-            // «Возможно, вы имели в виду …», если поиск ничего не нашёл
-            val current: PagedState<*> = when (SearchHolder.mode) {
-                SearchMode.ALL -> SearchHolder.works
-                SearchMode.GOOGLE -> SearchHolder.google
-            }
-            val noAuthors = SearchHolder.mode != SearchMode.ALL ||
-                (!SearchHolder.authors.loading && SearchHolder.authors.items.isEmpty())
-            val doneEmpty = !current.loading && current.loadedQuery != null && current.items.isEmpty() && noAuthors
-            LaunchedEffect(doneEmpty, current.loadedQuery) {
-                val lq = current.loadedQuery
+            val works = SearchHolder.works
+            val authors = SearchHolder.authors
+            val doneEmpty = !works.loading && !authors.loading && works.loadedQuery != null &&
+                works.items.none { !isHiddenType(it.workType) } && authors.items.isEmpty()
+            LaunchedEffect(doneEmpty, works.loadedQuery) {
+                val lq = works.loadedQuery
                 if (doneEmpty && lq != null && SearchHolder.didYouMeanFor != lq) {
                     SearchHolder.didYouMeanFor = lq
                     SearchHolder.didYouMean = null
@@ -243,7 +211,7 @@ fun SearchScreen(onBook: (String) -> Unit, onAuthor: (String) -> Unit) {
                 }
             }
             val dym = SearchHolder.didYouMean
-            if (doneEmpty && dym != null && SearchHolder.didYouMeanFor == current.loadedQuery) {
+            if (doneEmpty && dym != null && SearchHolder.didYouMeanFor == works.loadedQuery) {
                 Row(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
                     Text("Возможно, вы имели в виду: ", style = MaterialTheme.typography.bodyMedium)
                     Text(
@@ -256,17 +224,7 @@ fun SearchScreen(onBook: (String) -> Unit, onAuthor: (String) -> Unit) {
                 }
             }
 
-            if (SearchHolder.query.trim().length >= 2) {
-                ExternalSourcesRow(
-                    SearchHolder.query,
-                    "Искать также:",
-                    Modifier.padding(start = 16.dp, end = 16.dp, bottom = 6.dp),
-                )
-            }
-            when (SearchHolder.mode) {
-                SearchMode.ALL -> AllResults(::run, onBook, onAuthor)
-                SearchMode.GOOGLE -> BookResults(SearchHolder.google, ::run, onBook)
-            }
+            AllResults(::run, onBook, onAuthor)
         }
     }
 }
@@ -277,17 +235,26 @@ private fun AllResults(retry: () -> Unit, onBook: (String) -> Unit, onAuthor: (S
     val scope = rememberCoroutineScope()
     val works = SearchHolder.works
     val authors = SearchHolder.authors
+    val yandex = SearchHolder.yandex
     val books = works.items.filter { !isHiddenType(it.workType) }
     val werr = works.error
+    val fantlabLoading = works.loading || authors.loading
+    val fantlabEmpty = !fantlabLoading && books.isEmpty() && authors.items.isEmpty()
+    val fallbackQuery = works.loadedQuery ?: authors.loadedQuery ?: SearchHolder.query.trim()
+    LaunchedEffect(fantlabEmpty, works.loadedQuery, authors.loadedQuery, yandex.loadedQuery) {
+        if (fantlabEmpty && fallbackQuery.length >= 2 && yandex.loadedQuery == null && !yandex.loading) {
+            yandex.search(scope, fallbackQuery)
+        }
+    }
     when {
-        works.loading && authors.loading -> Loading()
-        works.loadedQuery == null && !works.loading -> {
+        fantlabLoading && works.loadedQuery == null && authors.loadedQuery == null -> Loading()
+        works.loadedQuery == null && authors.loadedQuery == null && !fantlabLoading -> {
             // до поиска — 5 новинок этого года (NEW); при каждом запуске приложения набор новый
             LaunchedEffect(Unit) { runCatching { ru.moistranicy.app.data.Novelties.load() } }
             val news = ru.moistranicy.app.data.Novelties.books
             if (news.isNullOrEmpty()) CenterMessage(
-                "Найдите книгу или автора и добавьте книги на полку.\n\nПоиск идёт по базе FantLab — " +
-                    "в ней есть циклы и рейтинги. Нет нужной книги — попробуйте «Google Книги».",
+                "Найдите книгу или автора и добавьте книги на полку.\n\nПоиск идёт по базе FantLab, " +
+                    "а если там ничего не найдено — по Яндекс Книгам.",
             ) else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp + barSpace())) {
                 item { SearchSectionTitle("Новинки") }
                 items(news, key = { "n:" + it.id }) { b -> BookRow(b) { onBook(b.id) }; RowDivider() }
@@ -299,14 +266,6 @@ private fun AllResults(retry: () -> Unit, onBook: (String) -> Unit, onAuthor: (S
                         modifier = Modifier.padding(16.dp),
                     )
                 }
-            }
-        }
-        werr != null && authors.items.isEmpty() -> CenterMessage(errorText(werr), "Повторить", retry)
-        // на FantLab нет — ищем в Яндекс Книгах
-        !works.loading && !authors.loading && books.isEmpty() && authors.items.isEmpty() -> {
-            val uri = androidx.compose.ui.platform.LocalUriHandler.current
-            CenterMessage("На FantLab ничего не найдено", action = "Искать в Яндекс Книгах") {
-                runCatching { uri.openUri(yandexBooks(works.loadedQuery ?: SearchHolder.query)) }
             }
         }
         else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp + barSpace())) {
@@ -333,26 +292,66 @@ private fun AllResults(retry: () -> Unit, onBook: (String) -> Unit, onAuthor: (S
             item { SearchSectionTitle("Книги") }
             when {
                 works.loading -> item { LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) }
-                books.isEmpty() -> item {
-                    val uri = androidx.compose.ui.platform.LocalUriHandler.current
-                    Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                        Text(
-                            if (werr != null) errorText(werr) else "Книг на FantLab не найдено",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Text(
-                            "Искать в Яндекс Книгах →",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.clickable { runCatching { uri.openUri(yandexBooks(works.loadedQuery ?: SearchHolder.query)) } }
-                                .padding(vertical = 6.dp),
-                        )
-                    }
-                }
-                else -> {
+                books.isNotEmpty() -> {
                     items(books, key = { "b:" + it.id }) { b -> BookRow(b) { onBook(b.id) }; RowDivider() }
                     if (works.hasMore) item { LoadMoreFooter(works.loadingMore) { works.more(scope) } }
+                }
+                else -> {
+                    if (werr != null) {
+                        item {
+                            Text(
+                                errorText(werr),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                            )
+                        }
+                    }
+                    when {
+                        yandex.loading || yandex.loadedQuery == null -> item {
+                            Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                                Text(
+                                    "На FantLab ничего не найдено. Ищу в Яндекс Книгах…",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Spacer(Modifier.height(6.dp))
+                                LinearProgressIndicator(Modifier.fillMaxWidth())
+                            }
+                        }
+                        yandex.error != null -> item {
+                            Row(
+                                Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    "Не удалось найти в Яндекс Книгах: " + errorText(yandex.error!!),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Text(
+                                    "Повторить",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.clickable { yandex.search(scope, fallbackQuery) }.padding(6.dp),
+                                )
+                            }
+                        }
+                        yandex.items.isEmpty() -> item {
+                            Text(
+                                "Ничего не найдено ни на FantLab, ни в Яндекс Книгах",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                            )
+                        }
+                        else -> {
+                            item { SearchSectionTitle("Яндекс Книги") }
+                            items(yandex.items, key = { "y:" + it.id }) { b -> BookRow(b) { onBook(b.id) }; RowDivider() }
+                            if (yandex.hasMore) item { LoadMoreFooter(yandex.loadingMore) { yandex.more(scope) } }
+                        }
+                    }
                 }
             }
         }
@@ -368,30 +367,4 @@ private fun SearchSectionTitle(text: String) {
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp),
     )
-}
-
-@Composable
-private fun BookResults(st: PagedState<Book>, retry: () -> Unit, onBook: (String) -> Unit) {
-    val scope = rememberCoroutineScope()
-    Results(st, retry) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp + barSpace())) {
-            items(st.items.filter { !isHiddenType(it.workType) }) { b -> BookRow(b) { onBook(b.id) }; RowDivider() }
-            if (st.hasMore) item { LoadMoreFooter(st.loadingMore) { st.more(scope) } }
-        }
-    }
-}
-
-@Composable
-private fun <T> Results(st: PagedState<T>, retry: () -> Unit, content: @Composable () -> Unit) {
-    val err = st.error
-    when {
-        st.loading -> Loading()
-        err != null -> CenterMessage(errorText(err), "Повторить", retry)
-        st.loadedQuery == null -> CenterMessage(
-            "Найдите книгу и добавьте её на полку.\n\n«Книги» и «Авторы» — база FantLab, " +
-                "в ней есть циклы и рейтинги. Нет нужной книги — попробуйте «Google Книги».",
-        )
-        st.items.isEmpty() -> CenterMessage("Ничего не найдено")
-        else -> content()
-    }
 }

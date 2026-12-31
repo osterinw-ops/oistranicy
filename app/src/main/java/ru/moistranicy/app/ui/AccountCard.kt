@@ -18,6 +18,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.automirrored.filled.ExitToApp
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -131,32 +136,31 @@ private fun LoggedIn() {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        if (SyncManager.syncing) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+        if (SyncManager.syncing) {
+            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+        } else {
+            IconButton(onClick = { scope.launch { SyncManager.syncNow() } }, modifier = Modifier.size(38.dp)) {
+                Icon(
+                    Icons.Filled.Refresh,
+                    contentDescription = "Синхронизировать",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
+        IconButton(onClick = { Account.logout() }, modifier = Modifier.size(38.dp)) {
+            Icon(
+                Icons.AutoMirrored.Filled.ExitToApp,
+                contentDescription = "Выйти",
+                tint = MaterialTheme.colorScheme.error,
+                modifier = Modifier.size(20.dp),
+            )
+        }
     }
-    Spacer(Modifier.height(8.dp))
-    val last = SyncManager.lastSyncAt
-    Text(
-        if (last > 0) "Синхронизировано " + DateUtils.getRelativeTimeSpanString(last).toString().lowercase()
-        else "Ещё не синхронизировано",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
     SyncManager.lastError?.let {
+        Spacer(Modifier.height(4.dp))
         Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
     }
-    Row {
-        TextButton(onClick = { scope.launch { SyncManager.syncNow() } }, enabled = !SyncManager.syncing) {
-            Text("Синхронизировать")
-        }
-        TextButton(onClick = { Account.logout() }) {
-            Text("Выйти", color = MaterialTheme.colorScheme.error)
-        }
-    }
-    Text(
-        "Данные хранятся в вашем Яндекс Диске: Приложения → МоиСтраницы.",
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
 }
 
 /** Соцпрофиль: открытость, подписчики, переход на свою страницу и к людям. */

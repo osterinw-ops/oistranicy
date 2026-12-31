@@ -59,6 +59,15 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.Canvas
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.IconButton
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.text.style.TextAlign
 
 @Composable
 fun ProfileScreen(
@@ -67,6 +76,7 @@ fun ProfileScreen(
     onPeople: () -> Unit = {},
     onShelf: (ReadStatus) -> Unit = {},
     onAuthor: (String) -> Unit = {},
+    onGenre: (String) -> Unit = {},
     onOpds: () -> Unit = {},
 ) {
     val shelf by ShelfRepository.entries.collectAsState()
@@ -88,6 +98,7 @@ fun ProfileScreen(
     val achievements = remember(shelf, libraryState, nightSeconds) {
         ru.moistranicy.app.data.Achievements.evaluate(shelf, libraryState, nightSeconds)
     }
+    var showInfo by remember { mutableStateOf(false) }
 
     Scaffold(contentWindowInsets = NoInsets, topBar = { AppTopBar("Мой профиль") }) { pad ->
         Column(
@@ -96,37 +107,40 @@ fun ProfileScreen(
         ) {
             AccountCard()
             SocialCard(onUser = onUser, onPeople = onPeople)
-            Text(
-                "Версия приложения ${BuildConfig.VERSION_NAME}",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 4.dp),
-            )
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Версия приложения ${BuildConfig.VERSION_NAME}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f).padding(start = 4.dp),
+                )
+                IconButton(onClick = { showInfo = true }, modifier = Modifier.size(32.dp)) {
+                    Icon(
+                        Icons.Filled.Info,
+                        contentDescription = "О программе",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
 
             // Прочитано по месяцам — последние 12 месяцев, текущий справа
             val readEntries = all.filter { it.status == ReadStatus.READ }
             MonthlyStats(readEntries.mapNotNull { it.finishedAt }, undated = readEntries.count { it.finishedAt == null })
 
-            // Счётчики по статусам
-            // плашки статусов ведут в соответствующий раздел полки
-            val tiles = ru.moistranicy.app.data.VISIBLE_STATUSES.map { s ->
-                Triple<String, String, (() -> Unit)?>(s.title, (if (s == ReadStatus.READING) readingCount else all.count { it.status == s }).toString()) { onShelf(s) }
-            } + listOf(
-                Triple<String, String, (() -> Unit)?>("Всего на полке", all.size.toString(), null),
-                Triple<String, String, (() -> Unit)?>("Средняя оценка", avg?.let { String.format(Locale("ru"), "%.1f", it) } ?: "—", null),
-            )
-            tiles.chunked(2).forEach { pair ->
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    pair.forEach { (label, value, click) ->
-                        Column(Modifier.weight(1f).then(if (click != null) Modifier.clip(RoundedCornerShape(16.dp)).clickable { click() } else Modifier)) {
-                            StatTile(label, value)
-                        }
+            // Счётчики по статусам одной строкой
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ru.moistranicy.app.data.VISIBLE_STATUSES.forEach { s ->
+                    val value = (if (s == ReadStatus.READING) readingCount else all.count { it.status == s }).toString()
+                    Column(
+                        Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable { onShelf(s) },
+                    ) {
+                        StatTile(s.title, value)
                     }
-                    if (pair.size == 1) Spacer(Modifier.weight(1f))
                 }
             }
 
-            AchievementsCard(achievements)
+            AchievementsCard(achievements, onGenre = onGenre)
 
             // любимые жанры — одной строкой через «|», сколько поместится
             val genres = favoriteGenres(all.filter { it.status == ReadStatus.READ })
@@ -142,56 +156,80 @@ fun ProfileScreen(
             Text("Любимые авторы", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 4.dp))
             AuthorsCloudCard(onAuthor = onAuthor, modifier = Modifier.fillMaxWidth().height(380.dp))
 
-            SettingsCard(onOpds = onOpds)
+            SettingsCard()
             Spacer(Modifier.height(16.dp))
         }
+    }
+    if (showInfo) {
+        AlertDialog(
+            onDismissRequest = { showInfo = false },
+            title = { Text("О программе") },
+            text = {
+                Column {
+                    Text("МоиСтраницы — трекер прочитанных книг и читалка.")
+                    Spacer(Modifier.height(6.dp))
+                    Text("Версия ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodySmall)
+                    Spacer(Modifier.height(8.dp))
+                    Text("Данные хранятся в вашем Яндекс Диске: Приложения → МоиСтраницы.", style = MaterialTheme.typography.bodySmall)
+                    Spacer(Modifier.height(6.dp))
+                    Text("Данные о книгах: FantLab (fantlab.ru) и Яндекс Книги. Полка хранится только на этом телефоне.", style = MaterialTheme.typography.bodySmall)
+                }
+            },
+            confirmButton = { TextButton(onClick = { showInfo = false }) { Text("Закрыть") } },
+        )
     }
 }
 
 @Composable
-private fun SettingsCard(onOpds: () -> Unit = {}) {
-    Card {
+private fun SettingsCard() {
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)).padding(12.dp),
+    ) {
         Text("Настройки", style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(8.dp))
-        Text("Размер шрифта", style = MaterialTheme.typography.titleSmall)
-        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-            FONT_SCALES.forEachIndexed { i, (label, scale) ->
-                val selected = AppPrefs.fontScale == scale
-                Text(
-                    "А",
-                    fontSize = (16 + i * 5).sp,
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                    color = if (selected) MaterialTheme.colorScheme.onSurface
-                    else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable { AppPrefs.saveFontScale(scale) }
-                        .semantics { contentDescription = "Шрифт: $label" }
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
-                )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.weight(1f)) {
+                Text("Размер шрифта", style = MaterialTheme.typography.titleSmall)
+                Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FONT_SCALES.forEachIndexed { i, (label, scale) ->
+                        val selected = AppPrefs.fontScale == scale
+                        Text(
+                            "А",
+                            fontSize = (15 + i * 4).sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                            color = if (selected) MaterialTheme.colorScheme.onSurface
+                            else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { AppPrefs.saveFontScale(scale) }
+                                .semantics { contentDescription = "Шрифт: $label" }
+                                .padding(horizontal = 4.dp, vertical = 2.dp),
+                        )
+                    }
+                }
             }
-        }
-        Spacer(Modifier.height(10.dp))
-        Text("Тема", style = MaterialTheme.typography.titleSmall)
-        Spacer(Modifier.height(4.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            listOf(ThemeMode.SYSTEM, ThemeMode.DARK, ThemeMode.LIGHT).forEach { m ->
-                val selected = AppPrefs.theme == m
-                // как размер шрифта: выбранный значок чёрный, остальные тёмно-серые, без подложки
-                val tint = if (selected) MaterialTheme.colorScheme.onSurface
-                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
-                Box(
-                    Modifier
-                        .size(44.dp)
-                        .clip(CircleShape)
-                        .clickable { AppPrefs.saveTheme(m) }
-                        .semantics { contentDescription = "Тема: " + m.title },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    when (m) {
-                        ThemeMode.SYSTEM -> Text("А", fontSize = 24.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal, color = tint)
-                        ThemeMode.DARK -> Icon(painterResource(R.drawable.ic_moon), null, tint = tint, modifier = Modifier.size(26.dp))
-                        ThemeMode.LIGHT -> Icon(painterResource(R.drawable.ic_sun), null, tint = tint, modifier = Modifier.size(26.dp))
+            Column {
+                Text("Тема", style = MaterialTheme.typography.titleSmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    listOf(ThemeMode.SYSTEM, ThemeMode.DARK, ThemeMode.LIGHT).forEach { m ->
+                        val selected = AppPrefs.theme == m
+                        val tint = if (selected) MaterialTheme.colorScheme.onSurface
+                        else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+                        Box(
+                            Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .clickable { AppPrefs.saveTheme(m) }
+                                .semantics { contentDescription = "Тема: " + m.title },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            when (m) {
+                                ThemeMode.SYSTEM -> Text("А", fontSize = 20.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal, color = tint)
+                                ThemeMode.DARK -> Icon(painterResource(R.drawable.ic_moon), null, tint = tint, modifier = Modifier.size(22.dp))
+                                ThemeMode.LIGHT -> Icon(painterResource(R.drawable.ic_sun), null, tint = tint, modifier = Modifier.size(22.dp))
+                            }
+                        }
                     }
                 }
             }
@@ -230,13 +268,6 @@ private fun SettingsCard(onOpds: () -> Unit = {}) {
         )
         Spacer(Modifier.height(10.dp))
         ImportButton()
-        androidx.compose.material3.OutlinedButton(onClick = onOpds) { Text("OPDS-каталоги: скачать книги в читалку") }
-        Spacer(Modifier.height(8.dp))
-        Text(
-            "Данные о книгах: FantLab (fantlab.ru) и Google Книги. Полка хранится только на этом телефоне.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
     }
 }
 
@@ -259,7 +290,7 @@ private fun yearOf(millis: Long): Int =
 
 private val MONTHS = listOf("янв", "фев", "мар", "апр", "май", "июн", "июл", "авг", "сен", "окт", "ноя", "дек")
 
-/** Столбики «прочитано за месяц» за последние 12 месяцев; текущий месяц — справа и выделен. */
+/** Столбики «прочитано за месяц» за последние 12 месяцев; текущий месяц — справа и синий. */
 @Composable
 private fun MonthlyStats(finished: List<Long>, undated: Int = 0) {
     val now = Calendar.getInstance()
@@ -273,17 +304,13 @@ private fun MonthlyStats(finished: List<Long>, undated: Int = 0) {
         if (idx in 0..11) counts[idx]++
     }
     val max = counts.maxOrNull()?.coerceAtLeast(1) ?: 1
+    val avg = counts.sum() / 12f
+    val barBlue = Color(0xFF3F7FE0)
+    val lineOrange = Color(0xFFE67E22)
+    val gap = 4.dp
     Card {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Прочитано по месяцам", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-            Text(
-                "за год: ${counts.sum()}",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+        Text("Прочитано за год: ${counts.sum()}", style = MaterialTheme.typography.titleMedium)
         if (undated > 0) {
-            // книги, отмеченные прочитанными без даты (например, «предыдущие книги цикла»), в месяцы не попадают
             Text(
                 "Ещё ${undated} без даты прочтения — в столбики не входят",
                 style = MaterialTheme.typography.labelSmall,
@@ -291,16 +318,9 @@ private fun MonthlyStats(finished: List<Long>, undated: Int = 0) {
             )
         }
         Spacer(Modifier.height(10.dp))
-        // высота не фиксирована: подписи месяцев всегда видны, даже с крупным шрифтом
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.Bottom,
-        ) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
             for (i in 0 until 12) {
-                val monthIndex = ((curKey - (11 - i)) % 12 + 12) % 12
-                val current = i == 11
-                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(Modifier.weight(1f).height(14.dp), contentAlignment = Alignment.BottomCenter) {
                     if (counts[i] > 0) {
                         Text(
                             counts[i].toString(),
@@ -309,32 +329,59 @@ private fun MonthlyStats(finished: List<Long>, undated: Int = 0) {
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             softWrap = false,
-                            color = if (current) Coral else MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = barBlue,
                         )
                     }
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .height((86f * counts[i] / max).coerceAtLeast(3f).dp)
-                            .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
-                            .background(
-                                when {
-                                    current -> Coral
-                                    counts[i] == 0 -> MaterialTheme.colorScheme.surfaceVariant
-                                    else -> Violet
-                                },
-                            ),
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        MONTHS[monthIndex],
-                        fontSize = 9.sp,
-                        lineHeight = 11.sp,
-                        color = if (current) Coral else MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        softWrap = false,
-                    )
                 }
+            }
+        }
+        Box(Modifier.fillMaxWidth().height(86.dp)) {
+            Row(
+                Modifier.fillMaxSize(),
+                horizontalArrangement = Arrangement.spacedBy(gap),
+                verticalAlignment = Alignment.Bottom,
+            ) {
+                for (i in 0 until 12) {
+                    Box(
+                        Modifier.weight(1f).fillMaxHeight(),
+                        contentAlignment = Alignment.BottomCenter,
+                    ) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .height((86f * counts[i] / max).coerceAtLeast(3f).dp)
+                                .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
+                                .background(if (counts[i] == 0) MaterialTheme.colorScheme.surfaceVariant else barBlue),
+                        )
+                    }
+                }
+            }
+            Canvas(Modifier.matchParentSize()) {
+                val y = size.height * (1f - (avg / max).coerceIn(0f, 1f))
+                drawLine(
+                    color = lineOrange,
+                    start = Offset(0f, y),
+                    end = Offset(size.width, y),
+                    strokeWidth = 2.dp.toPx(),
+                    cap = StrokeCap.Round,
+                )
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+            for (i in 0 until 12) {
+                val monthIndex = ((curKey - (11 - i)) % 12 + 12) % 12
+                val current = i == 11
+                Text(
+                    MONTHS[monthIndex],
+                    fontSize = 9.sp,
+                    lineHeight = 11.sp,
+                    color = if (current) barBlue else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.weight(1f),
+                )
             }
         }
     }
@@ -357,9 +404,14 @@ private fun ImportButton() {
             context.contentResolver.openOutputStream(uri)?.use { it.write(Importer.notFoundText().toByteArray()) }
         }
     }
-    Text("Импорт", style = MaterialTheme.typography.titleSmall)
-    androidx.compose.material3.OutlinedButton(onClick = { Importer.reset(); open = true }) {
-        Text("Импорт прочитанных книг из файла")
+    androidx.compose.material3.OutlinedButton(
+        onClick = { Importer.reset(); open = true },
+        modifier = Modifier.fillMaxWidth(),
+        colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(
+            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        ),
+    ) {
+        Text("Импорт прочитанных книг из файла", modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
     }
     if (!open) return
     androidx.compose.material3.AlertDialog(

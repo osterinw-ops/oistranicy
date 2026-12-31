@@ -733,3 +733,50 @@ object GoogleBooks {
         Page(books, books.isNotEmpty() && start + PAGE_SIZE < total)
     }
 }
+
+/** Яндекс Книги (Bookmate API) — запасной поиск, если на FantLab ничего нет. */
+object YandexBooks {
+    private const val PAGE_SIZE = 20
+
+    suspend fun search(query: String, page: Int): Page<Book> = withContext(Dispatchers.IO) {
+        val o = JSONObject(Http.get("https://api.bookmate.com/api/v5/books/search?query=${enc(query)}&page=$page"))
+        val arr = o.optJSONArray("objects") ?: JSONArray()
+        val books = (0 until arr.length()).mapNotNull { i ->
+            val item = arr.optJSONObject(i) ?: return@mapNotNull null
+            val uuid = item.str("uuid").ifEmpty { return@mapNotNull null }
+            val authors = item.optJSONArray("authors_objects")?.let { a ->
+                (0 until a.length()).mapNotNull { k ->
+                    val n = a.optJSONObject(k)?.str("name").orEmpty()
+                    if (n.isEmpty()) null else Person(null, cleanText(n))
+                }
+            }.orEmpty().ifEmpty {
+                item.str("authors").split(",").map { it.trim() }.filter { it.isNotEmpty() }.map { Person(null, cleanText(it)) }
+            }
+            val cover = item.optJSONObject("cover")?.let { c -> c.str("large").ifEmpty { c.str("small") } }?.ifEmpty { null }
+            val year = item.optInt("original_year", 0).takeIf { it > 0 }?.toString()
+                ?: item.optLong("publication_date", 0L).takeIf { it > 0 }?.let { sec ->
+                    java.util.Calendar.getInstance().apply { timeInMillis = sec * 1000L }.get(java.util.Calendar.YEAR).toString()
+                }
+            Book(
+                id = "ya-$uuid",
+                title = item.str("title").ifEmpty { "Без названия" },
+                authors = authors,
+                coverUrl = cover,
+                annotation = cleanText(item.str("annotation")),
+                genres = emptyList(),
+                year = year,
+                language = item.str("language").ifEmpty { null },
+                seriesId = null,
+                seriesName = null,
+                seriesNumber = null,
+                workType = null,
+                isCycle = false,
+                communityRating = null,
+            ).also { b -> BookCache.put(b); KnownAuthors.addAll(b.authors) }
+        }
+        val meta = o.optJSONObject("meta")
+        val total = meta?.optInt("total", 0) ?: 0
+        val perPage = meta?.optInt("per_page", PAGE_SIZE)?.takeIf { it > 0 } ?: PAGE_SIZE
+        Page(books, books.isNotEmpty() && page * perPage < total)
+    }
+}

@@ -3,6 +3,7 @@
 package ru.moistranicy.app.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -170,6 +171,7 @@ fun BookScreen(
 
     var confirmRemove by remember(id) { mutableStateOf(false) }
     var confirmDeleteFile by remember(id) { mutableStateOf(false) }
+    var showFileInfo by remember(id) { mutableStateOf(false) }
     var achDialog by remember(id) { mutableStateOf<ru.moistranicy.app.data.Achievement?>(null) }
     fun removeFromShelf() {
         ShelfRepository.remove(id)
@@ -184,11 +186,34 @@ fun BookScreen(
             dismissButton = { TextButton(onClick = { confirmRemove = false }) { Text("Отмена") } },
         )
     }
+    if (showFileInfo && file != null) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showFileInfo = false },
+            title = { Text("Файл книги") },
+            text = {
+                Column {
+                    Text(file.title, style = MaterialTheme.typography.titleSmall)
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        ru.moistranicy.app.data.reader.Library.dirOf(file.id).absolutePath,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showFileInfo = false; confirmDeleteFile = true }) {
+                    Text("Удалить", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = { TextButton(onClick = { showFileInfo = false }) { Text("Закрыть") } },
+        )
+    }
     if (confirmDeleteFile && file != null) {
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { confirmDeleteFile = false },
-            title = { Text("Удалить файл с устройства?") },
-            text = { Text("Файл «${file.title}» будет удалён из читалки. Книга останется на полке.") },
+            title = { Text("Точно удалить файл?") },
+            text = { Text("Файл «${file.title}» будет удалён с устройства. Книга останется на полке.") },
             confirmButton = { TextButton(onClick = { confirmDeleteFile = false; ru.moistranicy.app.data.reader.Library.remove(file.id) }) { Text("Удалить") } },
             dismissButton = { TextButton(onClick = { confirmDeleteFile = false }) { Text("Отмена") } },
         )
@@ -417,13 +442,20 @@ fun BookScreen(
                 // загружен в читалку; нажатие на неё открывает книгу
                 // прочитанная книга: «Читаю» и «Хочу прочитать» убираем — остаётся «Прочитал» (повторное нажатие отменяет)
                 val isRead = entry?.status == ReadStatus.READ
-                val withReading = !isRead && (file != null || entry?.status == ReadStatus.READING)
-                StatusButtons(entry?.status, showReading = withReading, showWant = !isRead) { s ->
-                    when {
-                        s == ReadStatus.READING && file != null -> onRead(file.id)
-                        // повторное нажатие на выбранный статус — отменить (с подтверждением)
-                        entry?.status == s -> confirmUndo = s
-                        else -> onStatus(book, s)
+                if (entry?.status == ReadStatus.READING && file != null) {
+                    val label = if (file.progress > 0.005f) "Читать · ${(file.progress * 100).toInt()}%" else "Читать"
+                    Button(onClick = { onRead(file.id) }, modifier = Modifier.fillMaxWidth().height(46.dp)) {
+                        Text(label)
+                    }
+                } else {
+                    val withReading = !isRead && (file != null || entry?.status == ReadStatus.READING)
+                    StatusButtons(entry?.status, showReading = withReading, showWant = !isRead) { s ->
+                        when {
+                            s == ReadStatus.READING && file != null -> onRead(file.id)
+                            // повторное нажатие на выбранный статус — отменить (с подтверждением)
+                            entry?.status == s -> confirmUndo = s
+                            else -> onStatus(book, s)
+                        }
                     }
                 }
             }
@@ -555,21 +587,24 @@ fun BookScreen(
             if (file != null) {
                 Spacer(Modifier.height(12.dp))
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Button(onClick = { onRead(file.id) }, modifier = Modifier.weight(1f)) {
-                        Text(if (file.progress > 0.005f) "Читать · ${(file.progress * 100).toInt()}%" else "Читать")
+                    if (entry?.status != ReadStatus.READING) {
+                        Button(onClick = { onRead(file.id) }, modifier = Modifier.weight(1f)) {
+                            Text(if (file.progress > 0.005f) "Читать · ${(file.progress * 100).toInt()}%" else "Читать")
+                        }
+                        Spacer(Modifier.width(8.dp))
                     }
-                    Spacer(Modifier.width(8.dp))
                     Box(
-                        Modifier.size(48.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
-                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
-                            .combinedClickable(onClick = { onRead(file.id) }, onLongClick = { confirmDeleteFile = true }),
+                        Modifier.size(52.dp).clip(RoundedCornerShape(12.dp))
+                            .background(Color(0xFF111111))
+                            .border(1.5.dp, Color(0xFFFF8A00), RoundedCornerShape(12.dp))
+                            .combinedClickable(onClick = { showFileInfo = true }, onLongClick = { showFileInfo = true }),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
-                            file.format,
+                            file.format.uppercase(),
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary,
+                            color = Color(0xFFFF8A00),
                         )
                     }
                 }
